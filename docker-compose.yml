@@ -1,0 +1,44 @@
+version: "3.9"
+
+services:
+  # ─── PostgreSQL + pgvector ──────────────────────────────────────────────
+  db:
+    image: pgvector/pgvector:pg16
+    container_name: rag_postgres
+    environment:
+      POSTGRES_DB: rag_kb
+      POSTGRES_USER: rag_user
+      POSTGRES_PASSWORD: rag_password
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./scripts/init_db.sql:/docker-entrypoint-initdb.d/init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U rag_user -d rag_kb"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  # ─── RAG API ────────────────────────────────────────────────────────────
+  api:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+    container_name: rag_api
+    env_file: .env
+    environment:
+      DATABASE_URL: postgresql://rag_user:rag_password@db:5432/rag_kb
+    ports:
+      - "8000:8000"
+    volumes:
+      - ./uploads:/app/uploads
+      - .:/app   # hot-reload in dev
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    command: uvicorn app.main:app --host 0.0.0.0 --port 8000 --reload
+
+volumes:
+  pgdata:
